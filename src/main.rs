@@ -12,6 +12,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     return match command {
         cli::InferredCommand::Dashboard => commands::dashboard::handle(&workspace, &source),
         cli::InferredCommand::Add { repo_url } => commands::add::handle(&workspace, &repo_url),
+        cli::InferredCommand::Complete { query } => commands::list::complete(&workspace, &query),
         cli::InferredCommand::List { org, format } => {
             commands::list::handle(&workspace, org, &format)
         }
