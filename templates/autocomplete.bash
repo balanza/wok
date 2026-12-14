@@ -44,13 +44,22 @@ _wok_completion() {
   COMPREPLY=($("__WOK_BINARY_PATH__" --complete "$cur" 2>/dev/null))
   (( ${#COMPREPLY[@]} > 1 )) || return
 
-  # Several matches: pick one with fzf when it is installed. Full screen
-  # (no --height) draws on the alternate screen, so the terminal never
-  # scrolls and the command line stays where it was.
+  # Several matches: pick one with fzf when it is installed, without moving
+  # the command line. With room below it, fzf opens right under the line,
+  # sized to fit so the terminal never scrolls. Otherwise it opens full
+  # screen (restored on exit) with its query on the command's row and the
+  # list above.
   if command -v fzf >/dev/null 2>&1; then
-    local pick
+    local pick row lines=${LINES:-$(tput lines)} layout=()
+    printf '\e[6n' >/dev/tty
+    IFS='[;' read -rs -t 1 -d R _ row _ </dev/tty
+    if (( row && lines - row >= 8 )); then
+      layout=(--height "$((lines - row))" --layout reverse)
+    elif (( row )); then
+      layout=(--margin "0,0,$((lines - row)),0")
+    fi
     pick=$("__WOK_BINARY_PATH__" --complete "" 2>/dev/null |
-      fzf --scheme path --prompt 'wok> ' --query "$cur")
+      fzf "${layout[@]}" --scheme path --prompt 'wok> ' --query "$cur")
     if [[ -n "$pick" ]]; then
       COMPREPLY=("$pick")
     else

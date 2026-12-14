@@ -43,12 +43,26 @@ _wok() {
   projects=(${(f)"$("__WOK_BINARY_PATH__" --complete "$query" 2>/dev/null)"})
   (( ${#projects} )) || return 1
 
-  # Several matches: pick one with fzf when it is installed. Full screen
-  # (no --height) draws on the alternate screen, so the terminal never
-  # scrolls and the command line stays where it was.
+  # Several matches: pick one with fzf when it is installed, without moving
+  # the command line. With room below it, fzf opens right under the line,
+  # sized to fit so the terminal never scrolls. Otherwise it opens full
+  # screen (restored on exit) with its query on the command's row and the
+  # list above.
   if (( ${#projects} > 1 && $+commands[fzf] )); then
+    local resp row
+    local -a layout
+    print -n $'\e[6n' >/dev/tty
+    read -s -t 1 -d R resp </dev/tty
+    row=${resp#*\[}
+    row=${row%;*}
+    [[ -n $row && -z ${row//[0-9]/} ]] || row=0
+    if (( row && LINES - row >= 8 )); then
+      layout=(--height $(( LINES - row )) --layout reverse)
+    elif (( row )); then
+      layout=(--margin "0,0,$(( LINES - row )),0")
+    fi
     pick=$("__WOK_BINARY_PATH__" --complete "" 2>/dev/null |
-      fzf --scheme path --prompt 'wok> ' --query "$query")
+      fzf "${layout[@]}" --scheme path --prompt 'wok> ' --query "$query")
     [[ -n "$pick" ]] || return 1
     projects=("$pick")
   fi
