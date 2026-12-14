@@ -43,11 +43,12 @@ _wok() {
   projects=(${(f)"$("__WOK_BINARY_PATH__" --complete "$query" 2>/dev/null)"})
   (( ${#projects} )) || return 1
 
-  # Several matches: pick one with fzf when it is installed
+  # Several matches: pick one with fzf when it is installed. Full screen
+  # (no --height) draws on the alternate screen, so the terminal never
+  # scrolls and the command line stays where it was.
   if (( ${#projects} > 1 && $+commands[fzf] )); then
     pick=$("__WOK_BINARY_PATH__" --complete "" 2>/dev/null |
-      fzf --height 40% --scheme path --prompt 'wok> ' --query "$query")
-    zle -R
+      fzf --scheme path --prompt 'wok> ' --query "$query")
     [[ -n "$pick" ]] || return 1
     projects=("$pick")
   fi

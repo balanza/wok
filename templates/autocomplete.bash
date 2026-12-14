@@ -44,20 +44,18 @@ _wok_completion() {
   COMPREPLY=($("__WOK_BINARY_PATH__" --complete "$cur" 2>/dev/null))
   (( ${#COMPREPLY[@]} > 1 )) || return
 
-  # Several matches: pick one with fzf when it is installed
+  # Several matches: pick one with fzf when it is installed. Full screen
+  # (no --height) draws on the alternate screen, so the terminal never
+  # scrolls and the command line stays where it was.
   if command -v fzf >/dev/null 2>&1; then
     local pick
     pick=$("__WOK_BINARY_PATH__" --complete "" 2>/dev/null |
-      fzf --height 40% --scheme path --prompt 'wok> ' --query "$cur")
+      fzf --scheme path --prompt 'wok> ' --query "$cur")
     if [[ -n "$pick" ]]; then
       COMPREPLY=("$pick")
     else
       COMPREPLY=()
     fi
-    # Redraw the command line fzf drew over, as fzf's own completion does:
-    # the terminal answers \e[5n with \e[0n, bound to redraw-current-line
-    bind '"\e[0n": redraw-current-line' 2>/dev/null
-    printf '\e[5n'
     return
   fi
 
