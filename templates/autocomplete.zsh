@@ -38,15 +38,36 @@ _wok() {
     return
   fi
 
-  project_list=$(wok --list --format flat 2>/dev/null)
+  # Projects fzf-matching the typed word, best first
+  local query="$PREFIX$SUFFIX" pick
+  projects=(${(f)"$("__WOK_BINARY_PATH__" --complete "$query" 2>/dev/null)"})
+  (( ${#projects} )) || return 1
 
-  if [[ -n "$project_list" ]]; then
-    projects=(${(f)"$(echo "$project_list" | sed 's/ \*$//')"})
-
-    _describe 'project' projects
+  # Several matches: pick one with fzf when it is installed
+  if (( ${#projects} > 1 && $+commands[fzf] )); then
+    pick=$("__WOK_BINARY_PATH__" --complete "" 2>/dev/null |
+      fzf --height 40% --scheme path --prompt 'wok> ' --query "$query")
+    zle -R
+    [[ -n "$pick" ]] || return 1
+    projects=("$pick")
   fi
-}
 
-zstyle ':completion:*' matcher-list 'm:{a-zA-Z}={A-Za-z}' 'r:|[._-]=* r:|=*' 'l:|=* r:|=*'
+  # No fzf: keep the matches that start with the typed word when there are
+  # any, so zsh can extend the word to their common prefix. Otherwise zsh
+  # would cut the word back to the matches' common prefix ("infra-k" ->
+  # "zextras/infra-"): menu completion inserts the best match instead and
+  # TAB cycles through the rest.
+  local -a prefixed
+  prefixed=(${(M)projects:#${(b)query}*})
+  if (( ${#prefixed} )); then
+    projects=("${prefixed[@]}")
+  else
+    compstate[insert]=menu
+  fi
+
+  # -U: wok already matched, so zsh must not filter by prefix; -V: keep the
+  # ranking instead of sorting
+  compadd -U -V projects -- "${projects[@]}"
+}
 
 _wok "$@"

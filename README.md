@@ -118,6 +118,10 @@ To allow seamless integration with the shell when `cd`-ing to the project's root
 
 Also, autocomplete features need dedicated installation to work, depending on the host's shell.
 
+### How does TAB completion match projects?
+
+Like fzf: the characters you type must appear in order in `org/name`, case-insensitive, and the best match comes first. `wok infra-k<TAB>` finds `zextras/infra-k3s`, and so does `wok ik3s<TAB>`. When more than one project matches and `fzf` is installed, TAB opens an fzf picker with your word as the query.
+
 ### How do I start using `wok` with my current projects
 `wok` relies on projects to be under version control (supports `git` only for now) and stored in child directories of the target workspace. 
 
