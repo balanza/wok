@@ -16,6 +16,8 @@ pub enum InferredCommand {
     Add { repo_url: String },
     /// Go to project (project path argument)
     Go { search: String },
+    /// Shell completion: projects fzf-matching the query, best first
+    Complete { query: String },
     /// List repositories
     List {
         org: Option<Vec<String>>,
@@ -244,6 +246,16 @@ impl WokCli {
                     .conflicts_with_all(&["rm"]),
             )
             .arg(
+                Arg::new("complete")
+                    .long("complete")
+                    .help("Print projects matching QUERY, best match first (used by shell completion)")
+                    .value_name("QUERY")
+                    .num_args(1)
+                    .allow_hyphen_values(true)
+                    .hide(true)
+                    .exclusive(true),
+            )
+            .arg(
                 Arg::new("project")
                     .value_name("PROJECT")
                     .help("URL to add or project to navigate to")
@@ -286,6 +298,12 @@ impl WokCli {
         matches: &ArgMatches,
         trailing: Vec<String>,
     ) -> Result<InferredCommand, String> {
+        if let Some(query) = matches.get_one::<String>("complete") {
+            return Ok(InferredCommand::Complete {
+                query: query.clone(),
+            });
+        }
+
         // --force is only meaningful with a pull request: the --pr flag or a
         // GitHub PR URL positional.
         let force = matches.get_flag("force");
@@ -647,6 +665,18 @@ mod tests {
             vec!["wok", "my-project"],
             InferredCommand::Go {
                 search: "my-project".into()
+            },
+
+        test_complete:
+            vec!["wok", "--complete", "infra-k"],
+            InferredCommand::Complete {
+                query: "infra-k".into()
+            },
+
+        test_complete_empty:
+            vec!["wok", "--complete", ""],
+            InferredCommand::Complete {
+                query: "".into()
             },
 
         test_list:

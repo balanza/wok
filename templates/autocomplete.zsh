@@ -38,15 +38,51 @@ _wok() {
     return
   fi
 
-  project_list=$(wok --list --format flat 2>/dev/null)
+  # Projects fzf-matching the typed word, best first
+  local query="$PREFIX$SUFFIX" pick
+  projects=(${(f)"$("__WOK_BINARY_PATH__" --complete "$query" 2>/dev/null)"})
+  (( ${#projects} )) || return 1
 
-  if [[ -n "$project_list" ]]; then
-    projects=(${(f)"$(echo "$project_list" | sed 's/ \*$//')"})
-
-    _describe 'project' projects
+  # Several matches: pick one with fzf when it is installed, without moving
+  # the command line. With room below it, fzf opens right under the line,
+  # sized to fit so the terminal never scrolls. Otherwise it opens full
+  # screen (restored on exit) with its query on the command's row and the
+  # list above.
+  if (( ${#projects} > 1 && $+commands[fzf] )); then
+    local resp row
+    local -a layout
+    print -n $'\e[6n' >/dev/tty
+    read -s -t 1 -d R resp </dev/tty
+    row=${resp#*\[}
+    row=${row%;*}
+    [[ -n $row && -z ${row//[0-9]/} ]] || row=0
+    if (( row && LINES - row >= 8 )); then
+      layout=(--height $(( LINES - row )) --layout reverse)
+    elif (( row )); then
+      layout=(--margin "0,0,$(( LINES - row )),0")
+    fi
+    pick=$("__WOK_BINARY_PATH__" --complete "" 2>/dev/null |
+      fzf "${layout[@]}" --scheme path --prompt 'wok> ' --query "$query")
+    [[ -n "$pick" ]] || return 1
+    projects=("$pick")
   fi
-}
 
-zstyle ':completion:*' matcher-list 'm:{a-zA-Z}={A-Za-z}' 'r:|[._-]=* r:|=*' 'l:|=* r:|=*'
+  # No fzf: keep the matches that start with the typed word when there are
+  # any, so zsh can extend the word to their common prefix. Otherwise zsh
+  # would cut the word back to the matches' common prefix ("infra-k" ->
+  # "zextras/infra-"): menu completion inserts the best match instead and
+  # TAB cycles through the rest.
+  local -a prefixed
+  prefixed=(${(M)projects:#${(b)query}*})
+  if (( ${#prefixed} )); then
+    projects=("${prefixed[@]}")
+  else
+    compstate[insert]=menu
+  fi
+
+  # -U: wok already matched, so zsh must not filter by prefix; -V: keep the
+  # ranking instead of sorting
+  compadd -U -V projects -- "${projects[@]}"
+}
 
 _wok "$@"

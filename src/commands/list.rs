@@ -1,4 +1,5 @@
 use std::io::{self};
+use wok::lib::fuzzy::fzf_rank;
 use wok::lib::list_writer::get_writer_fn;
 use wok::lib::projects::{list_project_items, ProjectItem};
 
@@ -12,6 +13,21 @@ pub fn handle(
 
     let writer = get_writer_fn(format)?;
     writer(list, &mut io::stdout())?;
+
+    Ok(())
+}
+
+/// `wok --complete <query>`: print the `org/name` of every project that
+/// fzf-matches the query, best match first, one per line.
+pub fn complete(workspace: &str, query: &str) -> Result<(), Box<dyn std::error::Error>> {
+    let names: Vec<String> = list_project_items(workspace, vec![])?
+        .iter()
+        .map(|item| format!("{}/{}", item.organization, item.name))
+        .collect();
+
+    for name in fzf_rank(query, &names) {
+        println!("{}", name);
+    }
 
     Ok(())
 }

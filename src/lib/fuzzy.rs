@@ -194,10 +194,140 @@ pub fn fuzzy_search(query: &str, candidates: &[String]) -> Vec<String> {
         .collect()
 }
 
+// fzf-style scoring constants (same values as fzf's algo.go)
+const SCORE_MATCH: i32 = 16;
+const SCORE_GAP_START: i32 = -3;
+const SCORE_GAP_EXTENSION: i32 = -1;
+const BONUS_START: i32 = 10;
+const BONUS_DELIMITER: i32 = 9;
+const BONUS_BOUNDARY: i32 = 8;
+const BONUS_CAMEL_123: i32 = 7;
+const BONUS_CONSECUTIVE: i32 = 4;
+const BONUS_FIRST_CHAR_MULTIPLIER: i32 = 2;
+
+/// Score `candidate` against `query` the way fzf does: every query char must
+/// appear in order (case-insensitive); matches at the start, after `/`, after
+/// `-_. ` or at camelCase/digit boundaries score higher, consecutive matches
+/// beat scattered ones, and gaps cost points. None when it does not match.
+pub fn fzf_score(query: &str, candidate: &str) -> Option<i32> {
+    let lower = |ch: &char| ch.to_lowercase().next().unwrap_or(*ch);
+    let q: Vec<char> = query.chars().map(|ch| lower(&ch)).collect();
+    let orig: Vec<char> = candidate.chars().collect();
+    let c: Vec<char> = orig.iter().map(lower).collect();
+
+    if q.is_empty() {
+        return Some(0);
+    }
+
+    let bonus: Vec<i32> = (0..orig.len())
+        .map(|j| {
+            if j == 0 {
+                return BONUS_START;
+            }
+            let (prev, ch) = (orig[j - 1], orig[j]);
+            match prev {
+                '/' => BONUS_DELIMITER,
+                '-' | '_' | '.' | ' ' => BONUS_BOUNDARY,
+                _ if prev.is_lowercase() && ch.is_uppercase() => BONUS_CAMEL_123,
+                _ if prev.is_alphabetic() && ch.is_ascii_digit() => BONUS_CAMEL_123,
+                _ => 0,
+            }
+        })
+        .collect();
+
+    // row[j]: best score with the current query char matched at candidate[j]
+    let mut row: Vec<Option<i32>> = c
+        .iter()
+        .zip(&bonus)
+        .map(|(ch, b)| (*ch == q[0]).then(|| SCORE_MATCH + b * BONUS_FIRST_CHAR_MULTIPLIER))
+        .collect();
+
+    for &qc in &q[1..] {
+        let mut next = vec![None; c.len()];
+        // Best previous match at k <= j-2, already charged for the gap to j
+        let mut gapped: Option<i32> = None;
+        for j in 1..c.len() {
+            if j >= 2 {
+                gapped = gapped
+                    .map(|s| s + SCORE_GAP_EXTENSION)
+                    .max(row[j - 2].map(|s| s + SCORE_GAP_START));
+            }
+            if c[j] != qc {
+                continue;
+            }
+            let consecutive = row[j - 1].map(|s| s + SCORE_MATCH + bonus[j].max(BONUS_CONSECUTIVE));
+            let after_gap = gapped.map(|s| s + SCORE_MATCH + bonus[j]);
+            next[j] = consecutive.max(after_gap);
+        }
+        row = next;
+    }
+
+    row.into_iter().flatten().max()
+}
+
+/// Keep the candidates that fzf-match `query`, best first; ties go to the
+/// shorter, then alphabetically lower candidate. An empty query keeps every
+/// candidate in its original order.
+pub fn fzf_rank(query: &str, candidates: &[String]) -> Vec<String> {
+    if query.is_empty() {
+        return candidates.to_vec();
+    }
+    let mut scored: Vec<(i32, &String)> = candidates
+        .iter()
+        .filter_map(|c| fzf_score(query, c).map(|s| (s, c)))
+        .collect();
+    scored.sort_by(|(sa, a), (sb, b)| sb.cmp(sa).then(a.len().cmp(&b.len())).then(a.cmp(b)));
+    scored.into_iter().map(|(_, c)| c.clone()).collect()
+}
+
 // Example usage and tests
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn strings(v: &[&str]) -> Vec<String> {
+        v.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn test_fzf_rank_substring_after_org() {
+        let candidates = strings(&[
+            "zextras/infra-k3s-charts",
+            "gjed/infra",
+            "zextras/infra-k3s",
+            "zextras/carbonio-mailbox",
+        ]);
+        assert_eq!(
+            fzf_rank("infra-k", &candidates),
+            strings(&["zextras/infra-k3s", "zextras/infra-k3s-charts"])
+        );
+    }
+
+    #[test]
+    fn test_fzf_rank_subsequence_and_case() {
+        let candidates = strings(&["zextras/infra-k3s", "zextras/carbonio-mailbox"]);
+        assert_eq!(
+            fzf_rank("IK3S", &candidates),
+            strings(&["zextras/infra-k3s"])
+        );
+        assert!(fzf_rank("k3si", &candidates).is_empty());
+    }
+
+    #[test]
+    fn test_fzf_rank_prefers_boundaries_and_runs() {
+        // "wok" as a whole name beats "w", "o", "k" scattered in a word
+        let candidates = strings(&["gjed/flowbook", "balanza/wok"]);
+        assert_eq!(fzf_rank("wok", &candidates)[0], "balanza/wok");
+        // A match right after `/` beats one in the middle of a word
+        let candidates = strings(&["org/xmail", "org/mailx"]);
+        assert_eq!(fzf_rank("mail", &candidates)[0], "org/mailx");
+    }
+
+    #[test]
+    fn test_fzf_rank_empty_query_keeps_order() {
+        let candidates = strings(&["b/b", "a/a"]);
+        assert_eq!(fzf_rank("", &candidates), candidates);
+    }
 
     #[test]
     fn test_subsequence_matching() {
