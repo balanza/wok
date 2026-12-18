@@ -44,6 +44,15 @@ _wok_completion() {
   COMPREPLY=($("__WOK_BINARY_PATH__" --complete "$cur" 2>/dev/null))
   (( ${#COMPREPLY[@]} > 1 )) || return
 
+  # Tern's native completion calls this function to collect candidates and
+  # shows them in its own popover; readline calls it again only when Tern
+  # does not answer. Opening fzf in the collecting call would show a second
+  # picker, so the ranked list is returned as is.
+  local fn
+  for fn in "${FUNCNAME[@]}"; do
+    [[ $fn == __tern_cmp_candidates ]] && return
+  done
+
   # Several matches: pick one with fzf when it is installed, without moving
   # the command line. With room below it, fzf opens right under the line,
   # sized to fit so the terminal never scrolls. Otherwise it opens full
